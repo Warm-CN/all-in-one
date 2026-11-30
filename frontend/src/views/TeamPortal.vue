@@ -322,13 +322,13 @@
               <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <div class="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm overflow-hidden">
                   <div class="font-semibold text-slate-700">{{ firstInspectionLabel }}</div>
-                  <div class="mt-1 break-words text-slate-600">时间：{{ formatDate(teamResult.inspection?.first_inspection_time) }}</div>
+                  <div class="mt-1 break-words text-slate-600">时间：{{ formatDateRange(teamResult.inspection?.first_inspection_time, teamResult.inspection?.first_inspection_end_time) }}</div>
                   <div class="break-words text-slate-600">地点：{{ formatText(teamResult.inspection?.first_inspection_location) }}</div>
                   <div class="break-words text-slate-600">备注：{{ formatText(teamResult.inspection?.first_notes) }}</div>
                 </div>
                 <div class="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm overflow-hidden">
                   <div class="font-semibold text-slate-700">{{ secondInspectionLabel }}</div>
-                  <div class="mt-1 break-words text-slate-600">时间：{{ formatDate(teamResult.inspection?.second_inspection_time) }}</div>
+                  <div class="mt-1 break-words text-slate-600">时间：{{ formatDateRange(teamResult.inspection?.second_inspection_time, teamResult.inspection?.second_inspection_end_time) }}</div>
                   <div class="break-words text-slate-600">地点：{{ formatText(teamResult.inspection?.second_inspection_location) }}</div>
                   <div class="break-words text-slate-600">备注：{{ formatText(teamResult.inspection?.second_notes) }}</div>
                 </div>
@@ -892,6 +892,20 @@ const formatDate = (value) => {
   if (isNaN(d.getTime())) return value
   const pad = (n) => String(n).padStart(2, '0')
   return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+const formatDateRange = (start, end) => {
+  if (!start) return '待安排'
+  const startText = formatDate(start)
+  if (!end) return startText
+  const startDate = new Date(start)
+  const endDate = new Date(end)
+  if (isNaN(endDate.getTime())) return startText
+  if (startDate.toDateString() === endDate.toDateString()) {
+    const pad = (n) => String(n).padStart(2, '0')
+    return `${startText}-${pad(endDate.getHours())}:${pad(endDate.getMinutes())}`
+  }
+  return `${startText} - ${formatDate(end)}`
 }
 
 const syncCompactMode = () => {

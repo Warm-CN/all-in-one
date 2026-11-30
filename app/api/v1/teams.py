@@ -4,6 +4,7 @@
 """
 from datetime import date, datetime
 from io import BytesIO
+import re
 from typing import List, Optional
 from urllib.parse import quote
 
@@ -251,7 +252,7 @@ def _parse_excel_datetime(value) -> Optional[datetime]:
     if not text:
         return None
 
-    text = text.replace("T", " ").replace("Z", "").strip()
+    text = _normalize_datetime_text(text)
     for fmt in (
         "%Y-%m-%d %H:%M:%S",
         "%Y-%m-%d %H:%M",
@@ -269,6 +270,68 @@ def _parse_excel_datetime(value) -> Optional[datetime]:
         return datetime.fromisoformat(text)
     except ValueError:
         return None
+
+
+_TIME_RANGE_PATTERN = re.compile(
+    r"^(?P<start>.+?\d{1,2}:\d{2}(?::\d{2})?)\s*(?:-|－|—|~|～|至|到)\s*(?P<end>.+)$"
+)
+
+
+def _normalize_datetime_text(text: str) -> str:
+    """时间文本容错：去 T/Z、全角冒号、时分之间的多余空格（如 20: 00）"""
+    text = text.replace("T", " ").replace("Z", "").replace("：", ":").strip()
+    return re.sub(r"\s*:\s*", ":", text)
+
+
+def _parse_excel_datetime_range(value):
+    """解析验收时间，返回 (开始时间, 结束时间)
+
+    支持单时间点与时间段，如：
+    - 2026-12-06 14:00
+    - 2026-12-06 14:00-14:15
+    - 2026-12-06 14:00~14:15 / 至 / 到
+    - 2026-12-06 14:00-2026-12-06 14:15
+    """
+    if value is None:
+        return None, None
+    if isinstance(value, (datetime, date)):
+        return _parse_excel_datetime(value), None
+
+    text = _normalize_datetime_text(_normalize_excel_text(value))
+    if not text:
+        return None, None
+
+    match = _TIME_RANGE_PATTERN.match(text)
+    if not match:
+        return _parse_excel_datetime(value), None
+
+    start = _parse_excel_datetime(match.group("start").strip())
+    if start is None:
+        return _parse_excel_datetime(value), None
+
+    end_text = match.group("end").strip()
+    end = _parse_excel_datetime(end_text)
+    if end is None and ":" in end_text:
+        # 只写了时分（如 14:15），沿用开始时间所在日期
+        for fmt in ("%H:%M:%S", "%H:%M"):
+            try:
+                end = datetime.combine(start.date(), datetime.strptime(end_text, fmt).time())
+                break
+            except ValueError:
+                continue
+
+    return start, end
+
+
+def _format_inspection_time_range(start: Optional[datetime], end: Optional[datetime]) -> str:
+    """导出时格式化验收时间，同一天显示为 09:00-09:15"""
+    if not start:
+        return ""
+    if not end:
+        return start.strftime("%Y-%m-%d %H:%M")
+    if end.date() == start.date():
+        return f"{start.strftime('%Y-%m-%d %H:%M')}-{end.strftime('%H:%M')}"
+    return f"{start.strftime('%Y-%m-%d %H:%M')}-{end.strftime('%Y-%m-%d %H:%M')}"
 
 
 def _header_index_map(sheet) -> dict:
@@ -376,10 +439,12 @@ def _team_to_dict(team: Team) -> dict:
         ],
         "inspection": {
             "first_inspection_time": assignment.first_inspection_time.isoformat() if assignment and assignment.first_inspection_time else None,
+            "first_inspection_end_time": assignment.first_inspection_end_time.isoformat() if assignment and assignment.first_inspection_end_time else None,
             "first_inspection_location": assignment.first_inspection_location if assignment else None,
             "first_inspector": assignment.first_inspector if assignment else None,
             "first_notes": assignment.first_notes if assignment else None,
             "second_inspection_time": assignment.second_inspection_time.isoformat() if assignment and assignment.second_inspection_time else None,
+            "second_inspection_end_time": assignment.second_inspection_end_time.isoformat() if assignment and assignment.second_inspection_end_time else None,
             "second_inspection_location": assignment.second_inspection_location if assignment else None,
             "second_inspector": assignment.second_inspector if assignment else None,
             "second_notes": assignment.second_notes if assignment else None,
@@ -1161,10 +1226,10 @@ async def export_teams(
                 team.topic.title if team.topic else "",
                 team.status.value if isinstance(team.status, TeamStatus) else str(team.status),
                 len(team.members),
-                assignment.first_inspection_time.strftime("%Y-%m-%d %H:%M") if assignment and assignment.first_inspection_time else "",
+                _format_inspection_time_range(assignment.first_inspection_time, assignment.first_inspection_end_time) if assignment else "",
                 assignment.first_inspection_location if assignment else "",
                 assignment.first_notes if assignment else "",
-                assignment.second_inspection_time.strftime("%Y-%m-%d %H:%M") if assignment and assignment.second_inspection_time else "",
+                _format_inspection_time_range(assignment.second_inspection_time, assignment.second_inspection_end_time) if assignment else "",
                 assignment.second_inspection_location if assignment else "",
                 assignment.second_notes if assignment else "",
             ]
@@ -1462,8 +1527,9 @@ async def download_inspection_template(
     help_sheet = workbook.create_sheet("填写说明")
     help_sheet.append(["字段", "说明"])
     help_sheet.append(["队伍ID/队长学号/队伍名称", "用于匹配队伍，填任一项即可"])
-    help_sheet.append([f"{_first_lbl}时间/地点/备注", f"{_first_lbl}安排，如：2026-07-15 14:00 / 教学楼A301 / 准备PPT"])
+    help_sheet.append([f"{_first_lbl}时间/地点/备注", f"{_first_lbl}安排，如：2026-07-15 14:00-14:15 / 教学楼A301 / 准备PPT"])
     help_sheet.append([f"{_second_lbl}时间/地点/备注", f"{_second_lbl}安排"])
+    help_sheet.append(["验收时间格式", "支持时间段：2026-07-15 14:00-14:15（结束时间可省略日期）；也兼容 2026-07-15 14:00、2026/07/15 14:00 等写法"])
     help_sheet.append(["导入规则", "只更新 Excel 中填写了内容的单元格；留空不会清空已有安排"])
     for cell in help_sheet[1]:
         cell.font = Font(bold=True)
@@ -1551,11 +1617,18 @@ async def import_team_inspections(
             assignment = InspectionAssignment(team_id=team.id, assigned_by=current_user.id)
             db.add(assignment)
 
+        first_start, first_end = _parse_excel_datetime_range(
+            _first_cell_value(row, header_map, ["热身赛验收时间", "初赛验收时间", "一验时间", "第一次验收时间", "first_inspection_time"])
+        )
+        second_start, second_end = _parse_excel_datetime_range(
+            _first_cell_value(row, header_map, ["正赛验收时间", "决赛验收时间", "二验时间", "第二次验收时间", "second_inspection_time"])
+        )
+
         updates = {
-            "first_inspection_time": _parse_excel_datetime(_first_cell_value(row, header_map, ["热身赛验收时间", "初赛验收时间", "一验时间", "第一次验收时间", "first_inspection_time"])),
+            "first_inspection_time": first_start,
             "first_inspection_location": _normalize_excel_text(_first_cell_value(row, header_map, ["热身赛验收地点", "初赛验收地点", "一验地点", "第一次验收地点", "first_inspection_location"])),
             "first_notes": _normalize_excel_text(_first_cell_value(row, header_map, ["热身赛验收备注", "初赛验收备注", "一验备注", "第一次验收备注", "first_notes"])),
-            "second_inspection_time": _parse_excel_datetime(_first_cell_value(row, header_map, ["正赛验收时间", "决赛验收时间", "二验时间", "第二次验收时间", "second_inspection_time"])),
+            "second_inspection_time": second_start,
             "second_inspection_location": _normalize_excel_text(_first_cell_value(row, header_map, ["正赛验收地点", "决赛验收地点", "二验地点", "第二次验收地点", "second_inspection_location"])),
             "second_notes": _normalize_excel_text(_first_cell_value(row, header_map, ["正赛验收备注", "决赛验收备注", "二验备注", "第二次验收备注", "second_notes"])),
         }
@@ -1567,6 +1640,14 @@ async def import_team_inspections(
             if getattr(assignment, field_name) != field_value:
                 setattr(assignment, field_name, field_value)
                 row_changed = True
+
+        # 时间段结束时间：仅在填写了开始时间时同步，允许清空
+        if first_start is not None and assignment.first_inspection_end_time != first_end:
+            assignment.first_inspection_end_time = first_end
+            row_changed = True
+        if second_start is not None and assignment.second_inspection_end_time != second_end:
+            assignment.second_inspection_end_time = second_end
+            row_changed = True
 
         if row_changed:
             assignment.inspection_time = assignment.first_inspection_time

@@ -230,7 +230,7 @@
             <el-table-column :label="firstInspLabel" min-width="250">
               <template #default="{ row }">
                 <div class="whitespace-pre-wrap text-xs leading-6 text-slate-600">
-                  时间：{{ formatDate(row.inspection?.first_inspection_time, '待安排') }}
+                  时间：{{ formatTimeRange(row.inspection?.first_inspection_time, row.inspection?.first_inspection_end_time, '待安排') }}
                   {{ '\n' }}地点：{{ row.inspection?.first_inspection_location || '待安排' }}
                 </div>
               </template>
@@ -238,7 +238,7 @@
             <el-table-column :label="secondInspLabel" min-width="250">
               <template #default="{ row }">
                 <div class="whitespace-pre-wrap text-xs leading-6 text-slate-600">
-                  时间：{{ formatDate(row.inspection?.second_inspection_time, '待安排') }}
+                  时间：{{ formatTimeRange(row.inspection?.second_inspection_time, row.inspection?.second_inspection_end_time, '待安排') }}
                   {{ '\n' }}地点：{{ row.inspection?.second_inspection_location || '待安排' }}
                 </div>
               </template>
@@ -405,6 +405,20 @@ const formatDate = (value, fallback = '未设置') => {
   const date = new Date(value)
   if (!Number.isFinite(date.getTime())) return String(value)
   return dateTimeFormatter.format(date)
+}
+
+const formatTimeRange = (start, end, fallback = '未设置') => {
+  if (!start) return fallback
+  const startText = formatDate(start, fallback)
+  if (!end) return startText
+  const startDate = new Date(start)
+  const endDate = new Date(end)
+  if (!Number.isFinite(endDate.getTime())) return startText
+  if (startDate.toDateString() === endDate.toDateString()) {
+    const pad = (n) => String(n).padStart(2, '0')
+    return `${startText}-${pad(endDate.getHours())}:${pad(endDate.getMinutes())}`
+  }
+  return `${startText} - ${formatDate(end, '')}`
 }
 
 const formatRange = (start, end) => `${formatDate(start)} 至 ${formatDate(end)}`

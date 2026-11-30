@@ -14,12 +14,14 @@ class InspectionAssignment(BaseModel):
     team_id = Column(ForeignKey("teams.id", ondelete="CASCADE"), nullable=False, unique=True, index=True, comment="队伍ID")
     # 一验安排
     first_inspection_time = Column(DateTime, nullable=True, comment="第一次验收时间")
+    first_inspection_end_time = Column(DateTime, nullable=True, comment="第一次验收结束时间")
     first_inspection_location = Column(String(100), nullable=True, comment="第一次验收地点")
     first_inspector = Column(String(100), nullable=True, comment="第一次验收负责人")
     first_notes = Column(Text, nullable=True, comment="第一次验收备注")
 
     # 二验安排
     second_inspection_time = Column(DateTime, nullable=True, comment="第二次验收时间")
+    second_inspection_end_time = Column(DateTime, nullable=True, comment="第二次验收结束时间")
     second_inspection_location = Column(String(100), nullable=True, comment="第二次验收地点")
     second_inspector = Column(String(100), nullable=True, comment="第二次验收负责人")
     second_notes = Column(Text, nullable=True, comment="第二次验收备注")
